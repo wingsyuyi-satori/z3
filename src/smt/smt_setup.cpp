@@ -435,7 +435,9 @@ namespace smt {
         if (st.m_num_uninterpreted_functions == 0) {
             m_params.m_arith_eq2ineq        = true;
             m_params.m_arith_propagate_eqs  = false;
-            if (st.is_dense()) {
+            // Optimization requires the arithmetic solver's objective bounds.
+            // Honor the simplex request here, as in setup_QF_IDL.
+            if (!m_params.m_arith_auto_config_simplex && st.is_dense()) {
                 m_params.m_arith_small_lemma_size = 128;
                 m_params.m_lemma_gc_half          = true;
                 m_params.m_restart_strategy       = RS_GEOMETRIC;

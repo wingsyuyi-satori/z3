@@ -1040,6 +1040,49 @@ struct scoped_auto_config {
     ~scoped_auto_config() { gparams::set("auto_config", saved.c_str()); }
 };
 
+// Dense QF_UFIDL constraints must not select difference logic in optimization:
+// objective bounds with offsets or non-unit coefficients require simplex.
+static void tst_dense_ufidl_objectives() {
+    struct test_case {
+        char const* input;
+        char const* expected;
+    };
+    test_case cases[] = {
+        {R"(
+(set-logic QF_UFIDL)
+(declare-const x Int)
+(assert (or (= x 0) (= x 1) (= x 2) (= x 3) (= x 4)
+            (= x 5) (= x 6) (= x 7) (= x 8) (= x 9)))
+(minimize (+ x 5))
+(check-sat)
+(get-objectives)
+(get-value (x))
+)", "sat\n(objectives\n ((+ x 5) 5)\n)\n((x 0))\n"},
+        {R"(
+(set-logic QF_UFIDL)
+(declare-const x Int)
+(assert (or (and (>= x 0) (<= x 1))
+            (and (>= x 2) (<= x 3))
+            (and (>= x 4) (<= x 5))
+            (and (>= x 6) (<= x 7))
+            (and (>= x 8) (<= x 9))))
+(maximize (* 2 x))
+(check-sat)
+(get-objectives)
+(get-value (x))
+)", "sat\n(objectives\n ((* 2 x) 18)\n)\n((x 9))\n"}
+    };
+    for (auto const& c : cases) {
+        cmd_context cmd;
+        std::ostringstream output;
+        cmd.set_regular_stream(output);
+        install_opt_cmds(cmd);
+        std::istringstream input(c.input);
+        ENSURE(parse_smt2_commands(cmd, input));
+        ENSURE(output.str() == c.expected);
+    }
+}
+
 static void tst_labels_after_maximize() {
     scoped_auto_config restore_auto_config;
     // The search cannot improve on the model of the initial check here, so
@@ -2682,6 +2725,7 @@ static void tst_bitvector_bounds() {
 
 // Run all the optimization tests defined above.
 void tst_opt_bounds() {
+    tst_dense_ufidl_objectives();
     tst_objective_search();
     std::cout << "opt_bounds: per-call arithmetic results\n";
     tst_maximize_result();
