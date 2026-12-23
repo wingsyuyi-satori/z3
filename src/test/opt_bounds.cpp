@@ -1073,6 +1073,62 @@ static void tst_labels_after_maximize() {
     ENSURE(!labels.contains(symbol("L4")));
 }
 
+// Regression for scaled objective bounds in dense QF_UFIDL.
+static void tst_dense_ufidl_scaled_objective() {
+    cmd_context cmd;
+    std::ostringstream output;
+    cmd.set_regular_stream(output);
+    install_opt_cmds(cmd);
+    std::istringstream input(R"(
+(set-logic QF_UFIDL)
+(declare-const x Int)
+(assert (or (and (>= x 0) (<= x 1))
+            (and (>= x 2) (<= x 3))
+            (and (>= x 4) (<= x 5))
+            (and (>= x 6) (<= x 7))
+            (and (>= x 8) (<= x 9))))
+(maximize (* 2 x))
+(check-sat)
+(get-objectives)
+(get-value (x))
+)");
+    ENSURE(parse_smt2_commands(cmd, input));
+    ENSURE(output.str() == "sat\n(objectives\n ((* 2 x) 18)\n)\n((x 9))\n");
+
+    // Equal and opposite coefficients are also a scaled difference.
+    std::string constraints = R"(
+(set-logic QF_UFIDL)
+(declare-const x Int)
+(declare-const y Int)
+(assert (or (and (= x 0) (= y 9)) (and (= x 1) (= y 8))
+            (and (= x 2) (= y 7)) (and (= x 3) (= y 6))
+            (and (= x 4) (= y 5)) (and (= x 5) (= y 4))
+            (and (= x 6) (= y 3)) (and (= x 7) (= y 2))
+            (and (= x 8) (= y 1)) (and (= x 9) (= y 0))))
+)";
+    {
+        cmd_context diff;
+        std::ostringstream result;
+        diff.set_regular_stream(result);
+        install_opt_cmds(diff);
+        std::istringstream script(constraints +
+            "(maximize (* 2 (- x y)))(check-sat)(get-objectives)(get-value (x y))");
+        ENSURE(parse_smt2_commands(diff, script));
+        ENSURE(result.str() == "sat\n(objectives\n ((* 2 (- x y)) 18)\n)\n((x 9)\n (y 0))\n");
+    }
+    // A general sum cannot be encoded as a difference bound. In this solver
+    // report it as unsupported, rather than returning an unsound optimum.
+    {
+        cmd_context sum;
+        std::ostringstream result;
+        sum.set_regular_stream(result);
+        install_opt_cmds(sum);
+        std::istringstream script(constraints + "(maximize (+ x y))(check-sat)");
+        ENSURE(!parse_smt2_commands(sum, script));
+        ENSURE(result.str().find("is not supported") != std::string::npos);
+    }
+}
+
 // For x >= 0, y >= 0, x + y <= 5, lexicographic maximization gives (5, 0).
 // Box optimization instead gives max(x) = max(y) = 5 in different models.
 // Call optsmt directly: the public context also fixes earlier objectives,
@@ -2701,6 +2757,7 @@ void tst_opt_bounds() {
     tst_multiobjective(false);
     tst_multiobjective(true);
     tst_lex_box_search();
+    tst_dense_ufidl_scaled_objective();
     std::cout << "opt_bounds: labels of the reported model\n";
     tst_labels_after_maximize();
     std::cout << "opt_bounds: lexicographic objectives after an unbounded objective\n";
