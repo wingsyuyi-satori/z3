@@ -394,6 +394,79 @@ static void tst_finite_set_size_union_singletons() {
     Z3_del_config(cfg);
 }
 
+// #12277: 1 can be in either A intersect B or A minus B, but not both.
+static void tst_finite_set_size_regions() {
+    Z3_config cfg = Z3_mk_config();
+    Z3_context ctx = Z3_mk_context(cfg);
+    Z3_del_config(cfg);
+    Z3_solver solver = Z3_mk_solver(ctx);
+    Z3_solver_inc_ref(ctx, solver);
+    Z3_solver_from_string(ctx, solver,
+        "(declare-const A (FiniteSet Int))"
+        "(declare-const B (FiniteSet Int))"
+        "(assert (set.in 1 A))"
+        "(assert (= (set.size A) 1))"
+        "(assert (= (set.size B) 1))");
+    ENSURE(Z3_solver_check(ctx, solver) == Z3_L_TRUE);
+    for (auto constraint : {"(assert (set.in 1 B))", "(assert (not (set.in 1 B)))"}) {
+        Z3_solver_push(ctx, solver);
+        Z3_solver_from_string(ctx, solver, constraint);
+        ENSURE(Z3_solver_check(ctx, solver) == Z3_L_TRUE);
+        Z3_solver_pop(ctx, solver, 1);
+    }
+    Z3_solver_from_string(ctx, solver, "(assert (set.in 2 A))");
+    ENSURE(Z3_solver_check(ctx, solver) == Z3_L_FALSE);
+
+    // Distinct concrete singletons across union and inclusion-exclusion
+    Z3_solver_reset(ctx, solver);
+    Z3_solver_from_string(ctx, solver,
+        "(assert (= (set.size (set.union (set.singleton 1) (set.singleton 2))) 1))");
+    ENSURE(Z3_solver_check(ctx, solver) == Z3_L_FALSE);
+
+    Z3_solver_reset(ctx, solver);
+    Z3_solver_from_string(ctx, solver,
+        "(declare-const A (FiniteSet Int))"
+        "(declare-const B (FiniteSet Int))"
+        "(assert (set.in 1 A))"
+        "(assert (set.in 2 B))"
+        "(assert (= (+ (set.size A) (set.size B)) (+ 1 (set.size (set.intersect A B)))))");
+    ENSURE(Z3_solver_check(ctx, solver) == Z3_L_FALSE);
+
+    // > 4 distinct unique-value singletons (exercises linear at-most-one encoding)
+    Z3_solver_reset(ctx, solver);
+    Z3_solver_from_string(ctx, solver,
+        "(assert (= (set.size (set.union (set.singleton 0) (set.singleton 1)"
+        " (set.singleton 2) (set.singleton 3) (set.singleton 4) (set.singleton 5))) 5))");
+    ENSURE(Z3_solver_check(ctx, solver) == Z3_L_FALSE);
+
+    Z3_solver_reset(ctx, solver);
+    Z3_solver_from_string(ctx, solver,
+        "(assert (= (set.size (set.union (set.singleton 0) (set.singleton 1)"
+        " (set.singleton 2) (set.singleton 3) (set.singleton 4) (set.singleton 5))) 6))");
+    ENSURE(Z3_solver_check(ctx, solver) == Z3_L_TRUE);
+
+    // Symbolic elements: allowed to merge unless constrained distinct
+    Z3_solver_reset(ctx, solver);
+    Z3_solver_from_string(ctx, solver,
+        "(declare-const x Int)"
+        "(declare-const y Int)"
+        "(declare-const A (FiniteSet Int))"
+        "(declare-const B (FiniteSet Int))"
+        "(assert (set.in x A))"
+        "(assert (set.in y B))"
+        "(assert (= (+ (set.size A) (set.size B)) (+ 1 (set.size (set.intersect A B)))))");
+    ENSURE(Z3_solver_check(ctx, solver) == Z3_L_TRUE);
+    for (auto constraint : {"(assert (distinct x y))", "(assert (< x y))"}) {
+        Z3_solver_push(ctx, solver);
+        Z3_solver_from_string(ctx, solver, constraint);
+        ENSURE(Z3_solver_check(ctx, solver) == Z3_L_FALSE);
+        Z3_solver_pop(ctx, solver, 1);
+    }
+
+    Z3_solver_dec_ref(ctx, solver);
+    Z3_del_context(ctx);
+}
+
 static void tst_finite_set_size_regressions() {
     char const* cases[] = {
         "(declare-const A (FiniteSet Int))"
@@ -997,6 +1070,7 @@ void tst_finite_set() {
     tst_finite_set_size_three_members();
     tst_finite_set_size_union_singletons();
     tst_finite_set_size_relevancy();
+    tst_finite_set_size_regions();
     tst_finite_set_size_regressions();
     tst_finite_set_quantified_membership();
     tst_finite_set_lambda_filter();
