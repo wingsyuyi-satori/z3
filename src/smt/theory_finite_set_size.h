@@ -38,10 +38,7 @@ namespace smt {
             enode *n;
             bool is_pos;
         };
-        struct elem_diseq {
-            expr *x, *y;
-        };
-        using tracking_literal = std::variant<diseq, eq, in, elem_diseq>;
+        using tracking_literal = std::variant<diseq, eq, in>;
         ast_manager          &m;
         context             &ctx;
         theory_finite_set   &th;
@@ -55,21 +52,9 @@ namespace smt {
         expr_ref m_assumption;
         expr_ref_vector m_slacks;
         vector<ptr_vector<expr>> m_slack_members;
-        vector<ptr_vector<enode>> m_slack_singletons;
-        literal_vector m_size_eq_lits;
-        literal_vector m_core_lits;
-        unsigned m_num_eqs = 0;
-        unsigned m_num_diseqs = 0;
-        map<symbol, expr *, symbol_hash_proc, symbol_eq_proc> m_region_slacks;
-        expr_ref_vector m_all_slacks;
         obj_map<expr, app *> m_unique_values;
         app_ref_vector m_pinned;
 
-        void reset_solver();
-        void push_clear_solver();
-        bool is_solution_valid() const;
-        bool resolve_singleton_collisions();
-        void add_at_most_one(expr_ref_vector const& lits);
         void collect_subexpressions(enode_vector& ns);
         void add_def_axioms(enode_vector const &ns);
         void add_singleton_axioms(enode_vector const &ns);
